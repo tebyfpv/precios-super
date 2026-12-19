@@ -30,6 +30,8 @@ jobs:
           mkdir -p datos
           if git fetch --depth=1 origin datos; then
             git show FETCH_HEAD:historial.json.gz > datos/historial.json.gz
+            git show FETCH_HEAD:precios.json > datos/precios.json 2>/dev/null || rm -f datos/precios.json
+            git show FETCH_HEAD:meta.json > datos/meta.json 2>/dev/null || rm -f datos/meta.json
           fi
 
       - uses: actions/setup-python@v5
@@ -37,15 +39,27 @@ jobs:
           python-version: "3.12"
 
       - name: Descargar SEPA y generar precios
+        id: sepa
+        continue-on-error: true
+        timeout-minutes: 30
         run: python3 scripts/actualizar.py --historial datos/historial.json.gz --salida app/data
 
-      - name: Guardar historial (rama datos, un solo commit)
+      - name: Si el portal oficial falló, usar los últimos precios publicados
+        if: steps.sepa.outcome != 'success'
         run: |
-          d=$(mktemp -d); cp datos/historial.json.gz "$d"/; cd "$d"
+          test -f datos/precios.json || { echo "No hay precios anteriores guardados"; exit 1; }
+          mkdir -p app/data
+          cp datos/precios.json datos/meta.json app/data/
+          echo "::warning::El portal SEPA no respondió; se publican los precios anteriores."
+
+      - name: Guardar historial y últimos precios (rama datos, un solo commit)
+        if: steps.sepa.outcome == 'success'
+        run: |
+          d=$(mktemp -d); cp datos/historial.json.gz app/data/precios.json app/data/meta.json "$d"/; cd "$d"
           git init -q -b datos
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add historial.json.gz
+          git add historial.json.gz precios.json meta.json
           git commit -qm "Historial al $(date -u +%F)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:datos
 

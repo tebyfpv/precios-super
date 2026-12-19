@@ -35,6 +35,20 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- descarga
+def con_reintentos(fn, *a, intentos=4):
+    """El portal oficial a veces tarda o corta: reintenta con espera creciente."""
+    import time
+    for i in range(intentos):
+        try:
+            return fn(*a)
+        except Exception as e:  # noqa: BLE001
+            if i == intentos - 1:
+                raise
+            espera = 30 * (i + 1)
+            log(f"Falló ({e}); reintento en {espera} s")
+            time.sleep(espera)
+
+
 def ultimo_recurso():
     req = urllib.request.Request(CKAN, headers=UA)
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -342,10 +356,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = a.zip
         if not zip_path:
-            rec = ultimo_recurso()
+            rec = con_reintentos(ultimo_recurso)
             fuente = {"tipo": "SEPA", "nombre": rec.get("name"), "modificado": rec.get("last_modified") or rec.get("created")}
             zip_path = os.path.join(tmp, "sepa.zip")
-            descargar(rec["url"], zip_path)
+            con_reintentos(descargar, rec["url"], zip_path)
         sucursales, por_cadena, productos = procesar(zip_path, cfg)
 
     if not productos:
