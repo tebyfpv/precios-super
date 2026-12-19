@@ -19,7 +19,7 @@ let textos = null;              // [ [texto normalizado, producto] ]
 let cercanas = [];              // sucursales en zona: {idx, ...suc, dist}
 let cercanasPorCadena = {};     // cadena -> [suc]
 
-const cfgDefecto = { lat: null, lon: null, radio: 1.5, cadenas: { dia: true, coto: true, carrefour: true }, excluidas: [] };
+const cfgDefecto = { lat: null, lon: null, radio: 1, cadenas: { dia: true, coto: true, carrefour: true }, excluidas: [] };
 let cfg = Object.assign({}, cfgDefecto, JSON.parse(localStorage.getItem("cfg") || "{}"));
 let lista = JSON.parse(localStorage.getItem("lista") || "[]");   // [{i, c}]
 const guardarCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
@@ -164,7 +164,11 @@ function fichaProducto(prod, destino) {
   let html = `<div class="tarjeta">
     <div class="prod-nombre">${esc(prod.d)}</div>
     <div class="suave">${esc([prod.m, prod.q].filter(Boolean).join(" · "))}${prod.e ? " · EAN " + esc(prod.i) : ""}</div>`;
-  if (!cercanas.length) html += `<div class="aviso">Configurá tu zona en Ajustes para comparar sucursales cercanas.</div>`;
+  if (!cercanas.length) html += cfg.lat == null
+    ? `<div class="aviso">Falta tu zona para comparar sucursales. Pegá tus coordenadas acá:
+        <div class="fila"><input class="coords-rapido" inputmode="text" autocomplete="off" placeholder="34.6011, 58.4108">
+        <button class="btn btn-zona-rapido">Guardar</button></div></div>`
+    : `<div class="aviso">No hay sucursales en el radio elegido. Agrandalo en Ajustes.</div>`;
   if (v) html += `<div class="veredicto ${v.cls}">${v.t}<small>${v.s}</small></div>`;
 
   html += `<div class="fila"><input class="gondola" inputmode="decimal" placeholder="¿Cuánto dice la góndola? $">
@@ -191,6 +195,8 @@ function fichaProducto(prod, destino) {
   html += `<div class="fila"><button class="btn btn-a-lista">${enLista ? "✔︎ En la lista (+1)" : "🛒 Agregar a la lista"}</button></div></div>`;
   destino.innerHTML = html;
 
+  const bz = destino.querySelector(".btn-zona-rapido");
+  if (bz) bz.onclick = () => { if (guardarZona(destino.querySelector(".coords-rapido").value)) fichaProducto(prod, destino); };
   destino.querySelector(".btn-a-lista").onclick = () => { agregarALista(prod.i); fichaProducto(prod, destino); };
   const inp = destino.querySelector(".gondola");
   inp.oninput = () => {
@@ -425,18 +431,20 @@ function cambioCfg(repintarAjustes = true) {
   guardarCfg(); calcularCercanas(); pintarEstado(); if (repintarAjustes) pintarAjustes(); pintarLista();
 }
 
-function guardarZona() {
+function guardarZona(texto) {
   // acepta "-34.6011, -58.4108", "34.6011 58.4108", "-34,6011; -58,4108", etc.
-  const t = $("#coords").value.trim();
+  const t = (typeof texto === "string" ? texto : $("#coords").value).trim();
   const nums = (t.match(/-?\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(",", ".")));
   if (nums.length < 2 || !isFinite(nums[0]) || !isFinite(nums[1])) {
     $("#zona-actual").textContent = "No entendí las coordenadas. Pegá latitud y longitud, ej: -34.6011, -58.4108";
-    return;
+    estado("No entendí las coordenadas. Ej: 34.6011, 58.4108");
+    return false;
   }
   // en Argentina ambas son negativas: si vienen sin "-", se corrige
   cfg.lat = -Math.abs(nums[0]); cfg.lon = -Math.abs(nums[1]);
   $("#coords").value = "";
   cambioCfg();
+  return true;
 }
 
 // ------------------------------------------------------------------ navegación e inicio
@@ -452,7 +460,7 @@ $("#foto").onchange = (e) => { leerFoto(e.target.files[0]); e.target.value = "";
 $("#form-codigo").onsubmit = (e) => { e.preventDefault(); detenerEscaner(); mostrarPorCodigo($("#codigo").value); };
 let tBuscar; $("#buscar").oninput = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => buscar(e.target.value), 200); };
 $("#btn-actualizar").onclick = descargarDatos;
-$("#btn-guardar-zona").onclick = guardarZona;
+$("#btn-guardar-zona").onclick = () => guardarZona();
 $("#coords").onkeydown = (e) => { if (e.key === "Enter") guardarZona(); };
 $("#radio").onchange = () => { cfg.radio = parseFloat($("#radio").value); cambioCfg(); };
 $("#btn-gps").onclick = () => {

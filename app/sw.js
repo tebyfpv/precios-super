@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que funcione sin conexión.
 // Los precios los maneja app.js en su propio caché ("precios-datos").
-const VERSION = "app-v6";
+const VERSION = "app-v7";
 const ARCHIVOS = ["./", "index.html", "estilos.css", "app.js", "vendor/zxing-reader.js", "vendor/zxing_reader.wasm",
   "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
