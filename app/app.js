@@ -145,6 +145,7 @@ function veredictoHistorico(prod, mejor) {
   if (!mins.length || mejor == null) return null;
   const ref = Math.min(...mins);
   const dias = desde ? Math.round((Date.now() - new Date(desde)) / 864e5) : 0;
+  if (dias < 14) return { cls: "v-medio", t: "Todavía no sé si es buen precio", s: `Junto precios desde el ${fechaCorta(desde)}; en un par de semanas te puedo decir si conviene. Mientras, compará sucursales abajo.` };
   const nota = dias < 30 ? ` (historial desde ${fechaCorta(desde)}, todavía corto)` : " en los últimos 90 días";
   if (mejor <= ref * 1.02) return { cls: "v-bien", t: "Buen momento para comprar", s: `Es el precio más bajo registrado${nota}.` };
   if (mejor > ref * 1.10) return { cls: "v-mal", t: "Está caro: si podés, esperá", s: `Llegó a ${$$(ref)}${nota} (${pct(mejor, ref)} más barato).` };
