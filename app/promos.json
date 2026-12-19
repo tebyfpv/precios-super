@@ -1,0 +1,76 @@
+{
+  "actualizado": "2026-12-19",
+  "nota": "Días: 0=domingo ... 6=sábado. 'oficial' = leído en la web del banco o billetera. Verificá siempre en la app antes de pagar.",
+  "medios": {
+    "ciudad": "Banco Ciudad",
+    "modo": "MODO",
+    "mp": "Mercado Pago",
+    "icbc": "ICBC"
+  },
+  "promos": [
+    {
+      "cadena": "coto", "medios": ["ciudad"], "dias": [1], "pct": 25,
+      "tope": 30000, "topePeriodo": "semana", "minimo": 0,
+      "como": "QR MODO desde App Ciudad o Buepp, con tarjeta de crédito del Ciudad. Solo en sucursal.",
+      "excluye": "Productos con otras promos, carnes y otros rubros.",
+      "hasta": "2027-06-30", "oficial": true,
+      "fuente": "https://www.modo.com.ar/promos/25off-coto-ciudad-buepp-sep26"
+    },
+    {
+      "cadena": "coto", "medios": ["modo", "ciudad", "icbc"], "dias": [2], "pct": 25,
+      "tope": 0, "topePeriodo": "", "minimo": 0,
+      "como": "QR MODO (app MODO o la del banco) con crédito, débito o prepaga de bancos adheridos (incluye Ciudad e ICBC). Solo en sucursal, sin NFC ni Amex.",
+      "excluye": "Productos con otras promos, carnes, pollo, aceite, harina, azúcar, Coca-Cola y otros.",
+      "hasta": "2027-02-28", "oficial": true,
+      "fuente": "https://www.modo.com.ar/promos/coto-noviembre26"
+    },
+    {
+      "cadena": "coto", "medios": ["mp"], "dias": [5], "pct": 25,
+      "tope": 0, "topePeriodo": "", "minimo": 0,
+      "como": "Mercado Pago, descuento en caja. Solo en sucursal.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": false,
+      "fuente": "https://www.convi.ar/promos-bancarias/mercado-pago"
+    },
+    {
+      "cadena": "coto", "medios": ["icbc"], "dias": [4], "pct": 20,
+      "tope": 0, "topePeriodo": "", "minimo": 0,
+      "como": "Visa Débito ICBC. Las fuentes no coinciden en porcentaje ni tope.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": false,
+      "fuente": "https://www.coto.com.ar/terminos-descuentos"
+    },
+    {
+      "cadena": "dia", "medios": ["modo", "ciudad", "icbc"], "dias": [5, 6], "pct": 20,
+      "tope": 20000, "topePeriodo": "mes por banco", "minimo": 0,
+      "como": "MODO (QR, botón de pago o NFC) con crédito, débito o prepaga de bancos adheridos (incluye Ciudad e ICBC). En tienda y online.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": true,
+      "fuente": "https://www.modo.com.ar/promos/superdia-noviembre26"
+    },
+    {
+      "cadena": "dia", "medios": ["ciudad"], "dias": [1, 4], "pct": 15,
+      "tope": 0, "topePeriodo": "", "minimo": 0,
+      "como": "Banco Ciudad. Solo tiendas de CABA. No figura en la web del Ciudad.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": false,
+      "fuente": "https://calcularsueldo.com.ar/finanzas/16804/promociones-dia-diciembre-2026.html"
+    },
+    {
+      "cadena": "dia", "medios": ["mp"], "dias": [3], "pct": 10,
+      "tope": 0, "topePeriodo": "", "minimo": 20000,
+      "como": "Mercado Pago con dinero en cuenta, en los miércoles indicados en las bases.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": false,
+      "fuente": "https://calcularsueldo.com.ar/finanzas/16804/promociones-dia-diciembre-2026.html"
+    },
+    {
+      "cadena": "carrefour", "medios": ["mp"], "dias": [4], "pct": 15,
+      "tope": 0, "topePeriodo": "", "minimo": 0,
+      "como": "Mercado Pago (QR), combinable con otras promos.",
+      "excluye": "",
+      "hasta": "2026-12-31", "oficial": false,
+      "fuente": "https://calcularsueldo.com.ar/finanzas/16800/carrefour-diciembre-2026-descuentos-promociones.html"
+    }
+  ]
+}

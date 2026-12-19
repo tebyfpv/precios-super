@@ -73,3 +73,14 @@ input, select { font-size: 16px; padding: 9px 10px; border: 1px solid var(--bord
 .foto { display: block; text-align: center; }
 .fila input[type=checkbox] { flex: none; width: 22px; height: 22px; }
 .fila label:has(input[type=checkbox]) { flex: 0 1 auto; margin-right: 14px; }
+.promos { margin-top: 12px; border-top: 1px solid var(--borde); padding-top: 10px; }
+.sub-tit { font-weight: 700; margin: 10px 0 4px; }
+.po { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--borde); }
+.po:first-of-type { border-top: 0; }
+.po small { display: block; color: var(--suave); }
+.po.mejor b { color: var(--bien); }
+.semana { width: 100%; border-collapse: collapse; font-size: 14px; }
+.semana td { padding: 5px 4px; border-top: 1px solid var(--borde); }
+.semana td:last-child { text-align: right; font-weight: 700; white-space: nowrap; }
+.semana tr.mejor td { color: var(--bien); }
+.semana tr.hoy td:first-child { font-weight: 700; text-decoration: underline; }

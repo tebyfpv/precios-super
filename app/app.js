@@ -19,8 +19,10 @@ let textos = null;              // [ [texto normalizado, producto] ]
 let cercanas = [];              // sucursales en zona: {idx, ...suc, dist}
 let cercanasPorCadena = {};     // cadena -> [suc]
 
-const cfgDefecto = { lat: null, lon: null, radio: 1, cadenas: { dia: true, coto: true, carrefour: true }, excluidas: [] };
+const cfgDefecto = { lat: null, lon: null, radio: 1, cadenas: { dia: true, coto: true, carrefour: true }, excluidas: [],
+  medios: { ciudad: true, modo: true, mp: true, icbc: true } };
 let cfg = Object.assign({}, cfgDefecto, JSON.parse(localStorage.getItem("cfg") || "{}"));
+cfg.medios = Object.assign({}, cfgDefecto.medios, cfg.medios);
 let lista = JSON.parse(localStorage.getItem("lista") || "[]");   // [{i, c}]
 const guardarCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
 const guardarLista = () => { localStorage.setItem("lista", JSON.stringify(lista)); pintarBadge(); };
@@ -153,6 +155,78 @@ function veredictoHistorico(prod, mejor) {
 }
 const pct = (a, b) => Math.round((1 - b / a) * 100) + "%";
 
+// ------------------------------------------------------------------ promos bancarias
+let PROMOS = { promos: [], medios: {} };
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+fetch("promos.json").then((r) => r.json()).then((j) => { PROMOS = j; pintarAjustes(); pintarLista(); }).catch(() => {});
+
+const hoyISO = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // hora argentina
+const diaHoy = () => new Date(Date.now() - 3 * 3600e3).getUTCDay();
+const nombreMedios = (p) => p.medios.filter((m) => cfg.medios[m]).map((m) => PROMOS.medios[m] || m).join(" / ");
+
+/** Promos vigentes para una cadena y día, con los medios de pago elegidos. */
+function promosDe(cad, dia) {
+  const hoy = hoyISO();
+  return PROMOS.promos.filter((p) => p.cadena === cad && p.dias.includes(dia) && p.hasta >= hoy && p.medios.some((m) => cfg.medios[m]));
+}
+/** Mejor descuento para un monto (respeta tope y mínimo). */
+function mejorPromo(cad, dia, monto) {
+  let mejor = null;
+  for (const p of promosDe(cad, dia)) {
+    if (p.minimo && monto < p.minimo) continue;
+    let desc = monto * p.pct / 100;
+    if (p.tope) desc = Math.min(desc, p.tope);
+    if (!mejor || desc > mejor.desc) mejor = { p, desc, final: monto - desc };
+  }
+  return mejor;
+}
+const etiquetaPromo = (p) => `${nombreMedios(p)} −${p.pct}%${p.tope ? ` (tope ${$$(p.tope)}/${p.topePeriodo})` : ""}${p.minimo ? ` (mín. ${$$(p.minimo)})` : ""}${p.oficial ? "" : " ⚠︎"}`;
+
+/** Sección de la ficha: hoy y mejor día de la semana con tus medios de pago. */
+function htmlPromosProducto(filas) {
+  const conPrecio = filas.filter((f) => f.precio != null);
+  if (!conPrecio.length || !PROMOS.promos.length) return "";
+  const d0 = diaHoy();
+  const opciones = (dia) => conPrecio.map((f) => {
+    const m = mejorPromo(f.cad, dia, f.precio);
+    return { f, m, final: m ? m.final : f.precio };
+  }).sort((a, b) => a.final - b.final);
+
+  const hoy = opciones(d0);
+  let h = `<div class="promos"><div class="sub-tit">💳 Con tus medios de pago — hoy ${DIAS[d0]}</div>`;
+  h += hoy.map((o, k) => `<div class="po ${k === 0 ? "mejor" : ""}"><span>${esc(datos.cadenas[o.f.cad].nombre)}
+      <small>${o.m ? esc(etiquetaPromo(o.m.p)) : "sin promo hoy"}</small></span><b>${$$(o.final)}</b></div>`).join("");
+
+  const semana = DIAS.map((_, d) => ({ d, o: opciones(d)[0] }));
+  const minSem = Math.min(...semana.map((x) => x.o.final));
+  h += `<div class="sub-tit">📅 Mejor opción cada día</div><table class="semana">` + semana.map(({ d, o }) =>
+    `<tr class="${o.final === minSem ? "mejor" : ""}${d === d0 ? " hoy" : ""}"><td>${DIAS[d].slice(0, 3)}</td>
+     <td>${esc(datos.cadenas[o.f.cad].nombre)}${o.m ? ` · ${esc(nombreMedios(o.m.p))} −${o.m.p.pct}%${o.m.p.oficial ? "" : " ⚠︎"}` : ""}</td><td>${$$(o.final)}</td></tr>`).join("") + `</table>`;
+  h += `<p class="suave">Promos al ${fechaCorta(PROMOS.actualizado)}. ⚠︎ = no confirmada en la web oficial. Algunas excluyen productos (carnes, aceite, etc.). Verificá en la app antes de pagar.</p></div>`;
+  return h;
+}
+
+/** Tarjeta de la lista: total por cadena con promo, hoy y en el mejor día. */
+function htmlPromosLista(totales, faltan, cads) {
+  if (!PROMOS.promos.length) return "";
+  const d0 = diaHoy();
+  const calc = (dia) => cads.map((c) => {
+    const m = totales[c] > 0 ? mejorPromo(c, dia, totales[c]) : null;
+    return { c, m, final: m ? m.final : totales[c], faltan: faltan[c] };
+  }).sort((a, b) => a.faltan - b.faltan || a.final - b.final);
+  const hoy = calc(d0);
+  let mejor = null;
+  for (let d = 0; d < 7; d++) for (const o of calc(d)) {
+    if (!mejor || o.faltan < mejor.faltan || (o.faltan === mejor.faltan && o.final < mejor.final)) mejor = { ...o, d };
+  }
+  return `<div class="tarjeta"><b>💳 Con tus medios de pago — hoy ${DIAS[d0]}</b>
+    <table class="totales">${hoy.map((o) => `<tr><td>${esc(datos.cadenas[o.c].nombre)}${o.faltan ? ` <span class="suave">(faltan ${o.faltan})</span>` : ""}
+      <br><small class="suave">${o.m ? esc(etiquetaPromo(o.m.p)) + " · ahorrás " + $$(o.m.desc) : "sin promo hoy"}</small></td><td>${$$(o.final)}</td></tr>`).join("")}</table>
+    ${mejor ? `<div class="veredicto v-bien">Mejor día: ${DIAS[mejor.d]} en ${esc(datos.cadenas[mejor.c].nombre)}${mejor.m ? ` con ${esc(nombreMedios(mejor.m.p))}` : ""}: ${$$(mejor.final)}
+      <small>${mejor.m ? `${mejor.m.p.pct}% de descuento${mejor.m.p.tope ? `, tope ${$$(mejor.m.p.tope)} por ${mejor.m.p.topePeriodo}` : ", sin tope"}. ${esc(mejor.m.p.como)}` : ""}${mejor.m && !mejor.m.p.oficial ? " ⚠︎ No confirmada en la web oficial." : ""}</small></div>` : ""}
+    <p class="suave">Topes semanales o mensuales: si ya usaste parte del tope, el ahorro es menor.</p></div>`;
+}
+
 // ------------------------------------------------------------------ ficha de producto
 function fichaProducto(prod, destino) {
   const filas = mejoresPorCadena(prod);
@@ -192,6 +266,7 @@ function fichaProducto(prod, destino) {
       <span class="precio">${f.precio != null ? $$(f.precio) : "—"}</span>
       <span class="det">${det.join("<br>")}</span></div>`;
   }
+  html += htmlPromosProducto(filas);
   html += `<div class="fila"><button class="btn btn-a-lista">${enLista ? "✔︎ En la lista (+1)" : "🛒 Agregar a la lista"}</button></div></div>`;
   destino.innerHTML = html;
 
@@ -385,7 +460,8 @@ function pintarLista() {
     <table class="totales">${filasTot.map(([c, t, f]) =>
       `<tr><td>${esc(datos.cadenas[c].nombre)}${f ? ` <span class="suave">(faltan ${f})</span>` : ""}</td><td>${$$(t)}</td></tr>`).join("")}
     <tr><td>Cada cosa donde está más barata${combFaltan ? ` <span class="suave">(faltan ${combFaltan})</span>` : ""}</td><td>${$$(combinado)}</td></tr></table>
-    <p class="suave">Precios de lista sin promos bancarias.</p></div>
+    <p class="suave">Precios de lista, sin promos bancarias.</p></div>
+    ${htmlPromosLista(totales, faltan, cads)}
     <ul class="lista">${items}</ul>
     <button class="btn sec" id="btn-vaciar">Vaciar lista</button>`;
 
@@ -413,6 +489,13 @@ function pintarAjustes() {
   $("#cadenas-ajustes").innerHTML = Object.entries(datos.cadenas).map(([k, c]) =>
     `<label><input type="checkbox" data-cad="${k}" ${cfg.cadenas[k] !== false ? "checked" : ""}> ${esc(c.nombre)}</label>`).join("");
   $("#cadenas-ajustes").querySelectorAll("input").forEach((i) => i.onchange = () => { cfg.cadenas[i.dataset.cad] = i.checked; cambioCfg(); });
+  $("#medios-ajustes").innerHTML = Object.entries(PROMOS.medios || {}).map(([k, n]) =>
+    `<label><input type="checkbox" data-medio="${k}" ${cfg.medios[k] ? "checked" : ""}> ${esc(n)}</label>`).join("");
+  $("#medios-ajustes").querySelectorAll("input").forEach((i) => i.onchange = () => { cfg.medios[i.dataset.medio] = i.checked; guardarCfg(); pintarLista(); });
+  $("#lista-promos").innerHTML = (PROMOS.promos || []).map((p) =>
+    `<li><b>${esc(datos.cadenas[p.cadena]?.nombre || p.cadena)} · ${p.dias.map((d) => DIAS[d]).join(" y ")} · −${p.pct}%</b>${p.oficial ? "" : " ⚠︎"}
+     <div class="sub">${esc(p.medios.map((m) => PROMOS.medios[m]).join(" / "))}. ${esc(p.como)}${p.tope ? ` Tope ${$$(p.tope)} por ${esc(p.topePeriodo)}.` : " Sin tope."}${p.minimo ? ` Compra mínima ${$$(p.minimo)}.` : ""}
+     Hasta ${fechaCorta(p.hasta)}. <a href="${esc(p.fuente)}" target="_blank" rel="noopener">Ver bases ↗</a></div></li>`).join("");
   $("#links-promos").innerHTML = Object.values(datos.cadenas).map((c) =>
     `<p><a href="${esc(c.web)}" target="_blank" rel="noopener">${esc(c.nombre)} ↗</a></p>`).join("");
   const ul = $("#lista-sucursales");
