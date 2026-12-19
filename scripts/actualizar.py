@@ -146,12 +146,20 @@ def procesar(zip_path, cfg):
     with tempfile.TemporaryDirectory() as tmp:
         for (etq, carpeta), arch in paquetes(zip_path, tmp):
             with arch["comercio.csv"]() as fh:
-                banderas = {}
-                for c in leer_csv(fh):
-                    texto = " ".join([c.get("comercio_bandera_nombre", ""), c.get("comercio_razon_social", "")])
-                    k = clave_cadena(texto, cadenas)
-                    if k:
-                        banderas[(c.get("id_comercio"), c.get("id_bandera"))] = (k, c.get("comercio_bandera_nombre") or "")
+                filas = list(leer_csv(fh))
+            # Si una bandera de la empresa coincide (ej. "Hipermercado Carrefour"), se toman
+            # todas sus banderas (Market, Express...), que a veces no repiten el nombre.
+            por_empresa = {}
+            for c in filas:
+                texto = " ".join([c.get("comercio_bandera_nombre", ""), c.get("comercio_razon_social", "")])
+                k = clave_cadena(texto, cadenas)
+                if k:
+                    por_empresa[c.get("id_comercio")] = k
+            banderas = {}
+            for c in filas:
+                k = por_empresa.get(c.get("id_comercio"))
+                if k:
+                    banderas[(c.get("id_comercio"), c.get("id_bandera"))] = (k, c.get("comercio_bandera_nombre") or "")
             if not banderas:
                 continue
             log("Procesando", etq or carpeta, "->", {v[1] for v in banderas.values()})
@@ -211,6 +219,8 @@ def procesar(zip_path, cfg):
                             "e": 1 if es_ean else 0,
                             "precios": collections.defaultdict(dict),
                         }
+                    # cada cadena nombra distinto (Día abrevia): se guardan todos para buscar
+                    prod.setdefault("nombres", set()).add(((p.get("productos_descripcion") or "").strip(), (p.get("productos_marca") or "").strip()))
                     leyenda = (p.get("productos_leyenda_promo1") or "").strip()
                     promo = num(p.get("productos_precio_unitario_promo1"))
                     prod["precios"][cad][i] = (round(precio, 2), leyenda, round(promo, 2) if promo else None)
@@ -254,7 +264,13 @@ def compactar(sucursales, suc_por_cadena, productos):
                     reg["ps"] = con  # sucursales donde rige la promo
             pc[cad] = reg
             modas[(pid, cad)] = m
-        salida.append({"i": pid, "d": prod["d"], "m": prod["m"], "q": prod["q"], "e": prod["e"], "p": pc})
+        nombres = sorted(prod.get("nombres") or {(prod["d"], prod["m"])}, key=lambda x: -len(x[0] + x[1]))
+        d, m = nombres[0]
+        reg = {"i": pid, "d": d, "m": m, "q": prod["q"], "e": prod["e"], "p": pc}
+        otros = " ".join(sorted({t for n in nombres[1:] for t in n if t} - {d, m}))
+        if otros:
+            reg["a"] = otros  # otros nombres, solo para la búsqueda
+        salida.append(reg)
     return salida, modas
 
 

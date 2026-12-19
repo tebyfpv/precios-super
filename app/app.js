@@ -259,7 +259,7 @@ function buscar(q) {
   $("#detalle-busqueda").innerHTML = "";
   q = normTxt(q).trim();
   if (!datos || q.length < 2) { ul.innerHTML = ""; return; }
-  if (!textos) textos = datos.productos.map((p) => [normTxt(`${p.d} ${p.m} ${p.q} ${p.i}`), p]);
+  if (!textos) textos = datos.productos.map((p) => [normTxt(`${p.d} ${p.m} ${p.q} ${p.i} ${p.a || ""}`), p]);
   const toks = q.split(/\s+/);
   const res = [];
   for (const [t, p] of textos) {
