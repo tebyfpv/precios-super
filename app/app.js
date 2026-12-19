@@ -426,7 +426,8 @@ function cambioCfg(repintarAjustes = true) {
 
 function leerZona() {
   const lat = parseFloat($("#lat").value.replace(",", ".")), lon = parseFloat($("#lon").value.replace(",", "."));
-  if (isFinite(lat) && isFinite(lon)) { cfg.lat = lat; cfg.lon = lon; }
+  // en Argentina ambas son negativas: si se escribieron sin el "-", se corrige
+  if (isFinite(lat) && isFinite(lon)) { cfg.lat = -Math.abs(lat); cfg.lon = -Math.abs(lon); }
   cfg.radio = parseFloat($("#radio").value);
   cambioCfg();
 }
