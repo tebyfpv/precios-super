@@ -28,6 +28,9 @@
       <div class="mira"></div>
     </div>
     <button id="btn-escanear" class="btn grande">📷 Escanear código de barras</button>
+    <label class="btn grande sec foto">📸 Sacar foto del código
+      <input id="foto" type="file" accept="image/*" capture="environment" hidden>
+    </label>
     <form id="form-codigo" class="fila">
       <input id="codigo" inputmode="numeric" pattern="[0-9]*" placeholder="o escribí el código (EAN)">
       <button class="btn">Ver</button>
@@ -87,7 +90,7 @@
   <button data-vista="ajustes">⚙️<span>Ajustes</span></button>
 </nav>
 
-<script src="vendor/zxing.min.js"></script>
+<script src="vendor/zxing-reader.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

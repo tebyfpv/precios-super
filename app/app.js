@@ -221,37 +221,99 @@ function mostrarPorCodigo(codigo) {
 }
 
 // ------------------------------------------------------------------ escáner
-let lector = null;
+// ZXing-C++ en WebAssembly (vendor/), funciona sin conexión y lee bien en iPhone.
+const OPC_LECTOR = { formats: ["EAN13", "EAN8", "UPCA", "UPCE"], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 1 };
+ZXingWASM.prepareZXingModule({
+  overrides: { locateFile: (path, prefix) => path.endsWith(".wasm") ? new URL("vendor/zxing_reader.wasm", location.href).href : prefix + path },
+  fireImmediately: true,
+}).catch((e) => console.warn("lector", e));
+
+let flujo = null, escaneando = false;
+const lienzo = document.createElement("canvas");
+const ctx2d = lienzo.getContext("2d", { willReadFrequently: true });
+
+function aviso(html) { $("#resultado").innerHTML = `<div class="aviso">${html}</div>`; }
+
+function codigoLeido(codigo) {
+  detenerEscaner();
+  if (navigator.vibrate) navigator.vibrate(80);
+  $("#codigo").value = codigo;
+  mostrarPorCodigo(codigo);
+}
+
 async function iniciarEscaner() {
-  const cont = $("#camara"), btn = $("#btn-escanear");
-  if (lector) return detenerEscaner();
-  if (!navigator.mediaDevices?.getUserMedia) { estado("Este navegador no permite usar la cámara."); return; }
-  const hints = new Map();
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
-  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-  lector = new ZXing.BrowserMultiFormatReader(hints, 150);
-  cont.classList.remove("oculto"); btn.textContent = "✖︎ Cerrar cámara";
+  if (flujo) return detenerEscaner();
   $("#resultado").innerHTML = "";
+  if (!navigator.mediaDevices?.getUserMedia) {
+    aviso("Este navegador no deja usar la cámara en vivo. Usá <b>Sacar foto del código</b>.");
+    return;
+  }
   try {
-    await lector.decodeFromConstraints(
-      { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
-      $("#video"),
-      (res) => {
-        if (!res) return;
-        const codigo = res.getText();
-        detenerEscaner();
-        $("#codigo").value = codigo;
-        mostrarPorCodigo(codigo);
-      });
+    flujo = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
   } catch (e) {
-    detenerEscaner();
-    estado("No pude abrir la cámara. Revisá el permiso en Ajustes del iPhone › Safari › Cámara.");
+    flujo = null;
+    if (e.name === "NotAllowedError") aviso("No hay permiso para la cámara. En el iPhone: <b>Ajustes › Apps › Safari › Cámara › Permitir</b> (o tocá «aA» en la barra de Safari › Ajustes del sitio). Mientras, usá <b>Sacar foto del código</b>.");
+    else aviso(`No pude abrir la cámara (${esc(e.name || e.message)}). Usá <b>Sacar foto del código</b>.`);
+    return;
+  }
+  const video = $("#video");
+  video.srcObject = flujo;
+  $("#camara").classList.remove("oculto");
+  $("#btn-escanear").textContent = "✖︎ Cerrar cámara";
+  try { await video.play(); } catch (_) {}
+  escaneando = true;
+  bucleLectura();
+}
+
+async function bucleLectura() {
+  const video = $("#video");
+  while (escaneando) {
+    if (video.readyState >= 2 && video.videoWidth) {
+      // franja central (donde está el recuadro), achicada para que sea rápido
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const sh = Math.round(vh * 0.5), sy = Math.round((vh - sh) / 2);
+      const k = Math.min(1, 1280 / vw);
+      lienzo.width = Math.round(vw * k); lienzo.height = Math.round(sh * k);
+      ctx2d.drawImage(video, 0, sy, vw, sh, 0, 0, lienzo.width, lienzo.height);
+      try {
+        const res = await ZXingWASM.readBarcodes(ctx2d.getImageData(0, 0, lienzo.width, lienzo.height), OPC_LECTOR);
+        const ok = res.find((r) => r.isValid && r.text);
+        if (ok && escaneando) { codigoLeido(ok.text); return; }
+      } catch (e) { console.warn(e); }
+    }
+    await new Promise((r) => setTimeout(r, 120));
   }
 }
+
 function detenerEscaner() {
-  if (lector) { try { lector.reset(); } catch (_) {} lector = null; }
+  escaneando = false;
+  if (flujo) { flujo.getTracks().forEach((t) => t.stop()); flujo = null; }
+  const v = $("#video"); if (v) v.srcObject = null;
   $("#camara").classList.add("oculto");
   $("#btn-escanear").textContent = "📷 Escanear código de barras";
+}
+
+async function leerFoto(archivo) {
+  if (!archivo) return;
+  detenerEscaner();
+  aviso("Leyendo el código…");
+  try {
+    // achicar la foto (las del iPhone son enormes) antes de leerla
+    const bmp = await createImageBitmap(archivo);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    lienzo.width = Math.round(bmp.width * k); lienzo.height = Math.round(bmp.height * k);
+    ctx2d.drawImage(bmp, 0, 0, lienzo.width, lienzo.height);
+    let res = await ZXingWASM.readBarcodes(ctx2d.getImageData(0, 0, lienzo.width, lienzo.height), OPC_LECTOR);
+    if (!res.some((r) => r.isValid)) res = await ZXingWASM.readBarcodes(archivo, OPC_LECTOR); // probar en tamaño original
+    const ok = res.find((r) => r.isValid && r.text);
+    if (ok) codigoLeido(ok.text);
+    else aviso("No encontré un código de barras en la foto. Probá más cerca, con buena luz y el código derecho.");
+  } catch (e) {
+    aviso(`No pude leer la foto (${esc(e.message || e)}).`);
+  }
 }
 
 // ------------------------------------------------------------------ búsqueda
@@ -378,6 +440,7 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   window.scrollTo(0, 0);
 });
 $("#btn-escanear").onclick = iniciarEscaner;
+$("#foto").onchange = (e) => { leerFoto(e.target.files[0]); e.target.value = ""; };
 $("#form-codigo").onsubmit = (e) => { e.preventDefault(); detenerEscaner(); mostrarPorCodigo($("#codigo").value); };
 let tBuscar; $("#buscar").oninput = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => buscar(e.target.value), 200); };
 $("#btn-actualizar").onclick = descargarDatos;
