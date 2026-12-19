@@ -1,0 +1,395 @@
+/* Precios Super — app offline para comparar precios de Día, Coto y Carrefour.
+   Datos: SEPA / Precios Claros. Todo lo personal (zona, lista) queda en el teléfono. */
+"use strict";
+
+const URL_DATOS = "data/precios.json";
+const URL_META = "data/meta.json";
+const CACHE_DATOS = "precios-datos";
+const $ = (s) => document.querySelector(s);
+const plata = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
+const $$ = (n) => (n == null ? "—" : plata.format(n));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const codLimpio = (c) => { c = String(c || "").replace(/\D/g, ""); return c.replace(/^0+/, "") || c; };
+
+// ------------------------------------------------------------------ estado
+let datos = null;               // precios.json
+let porId = new Map();          // id -> producto
+let textos = null;              // [ [texto normalizado, producto] ]
+let cercanas = [];              // sucursales en zona: {idx, ...suc, dist}
+let cercanasPorCadena = {};     // cadena -> [suc]
+
+const cfgDefecto = { lat: null, lon: null, radio: 1.5, cadenas: { dia: true, coto: true, carrefour: true }, excluidas: [] };
+let cfg = Object.assign({}, cfgDefecto, JSON.parse(localStorage.getItem("cfg") || "{}"));
+let lista = JSON.parse(localStorage.getItem("lista") || "[]");   // [{i, c}]
+const guardarCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
+const guardarLista = () => { localStorage.setItem("lista", JSON.stringify(lista)); pintarBadge(); };
+
+// Configurar la zona con un link: .../#lat=-34.59&lon=-58.41&r=1.5 (el # nunca llega al servidor)
+(function zonaDesdeLink() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.has("lat") && h.has("lon")) {
+    cfg.lat = parseFloat(h.get("lat")); cfg.lon = parseFloat(h.get("lon"));
+    if (h.has("r")) cfg.radio = parseFloat(h.get("r"));
+    guardarCfg();
+    history.replaceState(null, "", location.pathname);
+  }
+})();
+
+// ------------------------------------------------------------------ datos
+async function cargarDatosLocales() {
+  try {
+    const c = await caches.open(CACHE_DATOS);
+    const r = await c.match(URL_DATOS);
+    if (r) usarDatos(await r.json());
+  } catch (e) { console.warn(e); }
+}
+
+async function descargarDatos() {
+  const btn = $("#btn-actualizar");
+  btn.disabled = true; estado("Descargando precios…");
+  try {
+    const r = await fetch(URL_DATOS + "?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const copia = r.clone();
+    const json = await r.json();
+    const c = await caches.open(CACHE_DATOS);
+    await c.put(URL_DATOS, copia);
+    usarDatos(json);
+    estado("✔︎ Actualizado · " + $("#estado").innerHTML);
+  } catch (e) {
+    estado("No se pudo descargar (¿sin conexión?). Seguís usando los precios guardados.");
+  } finally { btn.disabled = false; }
+}
+
+async function chequearNovedades() {
+  if (!navigator.onLine) return;
+  try {
+    const r = await fetch(URL_META + "?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const m = await r.json();
+    if (!datos) return descargarDatos();
+    if (m.fecha > datos.fecha) {
+      estado(`Hay precios nuevos del ${fechaCorta(m.fecha)} (${(m.bytes / 1e6).toFixed(1)} MB). `
+        + `<a href="#" id="lnk-act">Actualizar</a>`);
+      $("#lnk-act").onclick = (e) => { e.preventDefault(); descargarDatos(); };
+    }
+  } catch (_) { /* offline */ }
+}
+
+function usarDatos(d) {
+  datos = d;
+  porId = new Map(d.productos.map((p) => [p.i, p]));
+  textos = null;
+  calcularCercanas();
+  pintarEstado();
+  pintarAjustes();
+  pintarLista();
+}
+
+// ------------------------------------------------------------------ zona
+function distKm(a, b, c, d) {
+  const R = 6371, r = Math.PI / 180;
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+function calcularCercanas() {
+  cercanas = []; cercanasPorCadena = {};
+  if (!datos || cfg.lat == null) return;
+  const excl = new Set(cfg.excluidas);
+  datos.sucursales.forEach((s, idx) => {
+    const dist = distKm(cfg.lat, cfg.lon, s.lat, s.lon);
+    if (dist > cfg.radio) return;
+    const suc = Object.assign({ idx, dist, excluida: excl.has(idx) }, s);
+    cercanas.push(suc);
+  });
+  cercanas.sort((a, b) => a.dist - b.dist);
+  for (const s of cercanas) {
+    if (s.excluida || !cfg.cadenas[s.c]) continue;
+    (cercanasPorCadena[s.c] ||= []).push(s);
+  }
+}
+
+// ------------------------------------------------------------------ precios
+function precioEn(reg, idx) {
+  if (reg.s && !reg.s.includes(idx)) return null;
+  if (reg.n && reg.n.includes(idx)) return null;
+  return (reg.x && reg.x[idx] != null) ? reg.x[idx] : reg.m;
+}
+
+/** Mejor precio de cada cadena entre las sucursales elegidas. */
+function mejoresPorCadena(prod) {
+  const out = [];
+  for (const [cad, reg] of Object.entries(prod.p)) {
+    if (!cfg.cadenas[cad]) continue;
+    const sucs = cercanasPorCadena[cad] || [];
+    let mejor = null, cuantas = 0;
+    for (const s of sucs) {
+      const pr = precioEn(reg, s.idx);
+      if (pr == null) continue;
+      cuantas++;
+      if (!mejor || pr < mejor.precio || (pr === mejor.precio && s.dist < mejor.suc.dist)) mejor = { precio: pr, suc: s };
+    }
+    if (mejor) out.push({ cad, reg, precio: mejor.precio, suc: mejor.suc, cuantas, total: sucs.length });
+    else out.push({ cad, reg, precio: null, cadena: reg.m });
+  }
+  out.sort((a, b) => (a.precio ?? 1e15) - (b.precio ?? 1e15));
+  return out;
+}
+
+function veredictoHistorico(prod, mejor) {
+  const regs = Object.entries(prod.p).filter(([c]) => cfg.cadenas[c]).map(([, r]) => r);
+  const mins = regs.map((r) => r.min).filter((x) => x != null);
+  const desde = regs.map((r) => r.d0).filter(Boolean).sort()[0];
+  if (!mins.length || mejor == null) return null;
+  const ref = Math.min(...mins);
+  const dias = desde ? Math.round((Date.now() - new Date(desde)) / 864e5) : 0;
+  const nota = dias < 30 ? ` (historial desde ${fechaCorta(desde)}, todavía corto)` : " en los últimos 90 días";
+  if (mejor <= ref * 1.02) return { cls: "v-bien", t: "Buen momento para comprar", s: `Es el precio más bajo registrado${nota}.` };
+  if (mejor > ref * 1.10) return { cls: "v-mal", t: "Está caro: si podés, esperá", s: `Llegó a ${$$(ref)}${nota} (${pct(mejor, ref)} más barato).` };
+  return { cls: "v-medio", t: "Precio normal", s: `El mínimo${nota} fue ${$$(ref)}.` };
+}
+const pct = (a, b) => Math.round((1 - b / a) * 100) + "%";
+
+// ------------------------------------------------------------------ ficha de producto
+function fichaProducto(prod, destino) {
+  const filas = mejoresPorCadena(prod);
+  const conPrecio = filas.filter((f) => f.precio != null);
+  const mejor = conPrecio[0];
+  const v = veredictoHistorico(prod, mejor && mejor.precio);
+  const enLista = lista.find((x) => x.i === prod.i);
+
+  let html = `<div class="tarjeta">
+    <div class="prod-nombre">${esc(prod.d)}</div>
+    <div class="suave">${esc([prod.m, prod.q].filter(Boolean).join(" · "))}${prod.e ? " · EAN " + esc(prod.i) : ""}</div>`;
+  if (!cercanas.length) html += `<div class="aviso">Configurá tu zona en Ajustes para comparar sucursales cercanas.</div>`;
+  if (v) html += `<div class="veredicto ${v.cls}">${v.t}<small>${v.s}</small></div>`;
+
+  html += `<div class="fila"><input class="gondola" inputmode="decimal" placeholder="¿Cuánto dice la góndola? $">
+           </div><div class="v-gondola"></div>`;
+
+  for (const f of filas) {
+    const c = datos.cadenas[f.cad] || { nombre: f.cad, color: "#888" };
+    const r = f.reg;
+    let det = [];
+    if (f.precio != null) {
+      det.push(`${esc(f.suc.b || c.nombre)} ${esc(f.suc.dir)} · ${fmtDist(f.suc.dist)}` + (f.cuantas > 1 ? ` · en ${f.cuantas} de ${f.total} sucursales cercanas` : ""));
+    } else {
+      det.push(`Sin sucursal cercana con este producto · precio habitual de la cadena ${$$(r.m)}`);
+    }
+    const promoAplica = r.pl && (!r.ps || (f.precio != null ? (cercanasPorCadena[f.cad] || []).some((s) => r.ps.includes(s.idx)) : true));
+    if (promoAplica) det.push(`<span class="promo">Promo: ${esc(r.pl)}${r.pp ? " → " + $$(r.pp) + " c/u" : ""}</span>`);
+    if (r.ant != null) det.push(`${r.ant > r.m ? "Bajó" : "Subió"} el ${fechaCorta(r.fc)} (antes ${$$(r.ant)})`);
+    if (r.min != null && r.max != null && r.min !== r.max) det.push(`90 días: entre ${$$(r.min)} y ${$$(r.max)}`);
+    html += `<div class="cadena ${f === mejor && conPrecio.length > 1 ? "mejor" : ""}">
+      <span class="nom"><i style="background:${c.color}"></i>${esc(c.nombre)}</span>
+      <span class="precio">${f.precio != null ? $$(f.precio) : "—"}</span>
+      <span class="det">${det.join("<br>")}</span></div>`;
+  }
+  html += `<div class="fila"><button class="btn btn-a-lista">${enLista ? "✔︎ En la lista (+1)" : "🛒 Agregar a la lista"}</button></div></div>`;
+  destino.innerHTML = html;
+
+  destino.querySelector(".btn-a-lista").onclick = () => { agregarALista(prod.i); fichaProducto(prod, destino); };
+  const inp = destino.querySelector(".gondola");
+  inp.oninput = () => {
+    const g = parseFloat(inp.value.replace(/\./g, "").replace(",", "."));
+    const out = destino.querySelector(".v-gondola");
+    if (!g || !mejor) { out.innerHTML = ""; return; }
+    if (g <= mejor.precio * 1.01) {
+      out.innerHTML = `<div class="veredicto v-bien">Conviene comprarlo acá<small>No hay otra sucursal cercana más barata.</small></div>`;
+    } else {
+      const c = datos.cadenas[mejor.cad];
+      out.innerHTML = `<div class="veredicto v-mal">Más barato en ${esc(c.nombre)}: ${$$(mejor.precio)}<small>Ahorrás ${$$(g - mejor.precio)} (${pct(g, mejor.precio)}) en ${esc(mejor.suc.dir)}, a ${fmtDist(mejor.suc.dist)}.</small></div>`;
+    }
+  };
+}
+
+const fmtDist = (km) => (km < 1 ? Math.round(km * 1000 / 10) * 10 + " m" : km.toFixed(1).replace(".", ",") + " km");
+const fechaCorta = (iso) => { if (!iso) return ""; const [a, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${a.slice(2)}`; };
+
+function mostrarPorCodigo(codigo) {
+  const destino = $("#resultado");
+  if (!datos) { destino.innerHTML = `<div class="aviso">Todavía no hay precios descargados. Conectate a internet y tocá "Actualizar precios" en Ajustes.</div>`; return; }
+  const prod = porId.get(codLimpio(codigo));
+  if (!prod) {
+    destino.innerHTML = `<div class="tarjeta"><b>Código ${esc(codigo)}</b><p class="suave">No aparece en los precios que informan Día, Coto o Carrefour en CABA. Probá buscarlo por nombre.</p></div>`;
+    return;
+  }
+  fichaProducto(prod, destino);
+}
+
+// ------------------------------------------------------------------ escáner
+let lector = null;
+async function iniciarEscaner() {
+  const cont = $("#camara"), btn = $("#btn-escanear");
+  if (lector) return detenerEscaner();
+  if (!navigator.mediaDevices?.getUserMedia) { estado("Este navegador no permite usar la cámara."); return; }
+  const hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  lector = new ZXing.BrowserMultiFormatReader(hints, 150);
+  cont.classList.remove("oculto"); btn.textContent = "✖︎ Cerrar cámara";
+  $("#resultado").innerHTML = "";
+  try {
+    await lector.decodeFromConstraints(
+      { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      $("#video"),
+      (res) => {
+        if (!res) return;
+        const codigo = res.getText();
+        detenerEscaner();
+        $("#codigo").value = codigo;
+        mostrarPorCodigo(codigo);
+      });
+  } catch (e) {
+    detenerEscaner();
+    estado("No pude abrir la cámara. Revisá el permiso en Ajustes del iPhone › Safari › Cámara.");
+  }
+}
+function detenerEscaner() {
+  if (lector) { try { lector.reset(); } catch (_) {} lector = null; }
+  $("#camara").classList.add("oculto");
+  $("#btn-escanear").textContent = "📷 Escanear código de barras";
+}
+
+// ------------------------------------------------------------------ búsqueda
+function buscar(q) {
+  const ul = $("#resultados");
+  $("#detalle-busqueda").innerHTML = "";
+  q = normTxt(q).trim();
+  if (!datos || q.length < 2) { ul.innerHTML = ""; return; }
+  if (!textos) textos = datos.productos.map((p) => [normTxt(`${p.d} ${p.m} ${p.q} ${p.i}`), p]);
+  const toks = q.split(/\s+/);
+  const res = [];
+  for (const [t, p] of textos) {
+    if (toks.every((k) => t.includes(k))) { res.push(p); if (res.length >= 300) break; }
+  }
+  const conMejor = res.map((p) => [p, mejoresPorCadena(p).find((f) => f.precio != null)]);
+  conMejor.sort((a, b) => (a[1] ? 0 : 1) - (b[1] ? 0 : 1) || (a[1]?.precio ?? 0) - (b[1]?.precio ?? 0));
+  ul.innerHTML = conMejor.slice(0, 60).map(([p, m], k) =>
+    `<li class="click" data-k="${k}"><div>${esc(p.d)}</div><div class="sub">${esc([p.m, p.q].filter(Boolean).join(" · "))}
+     ${m ? ` · desde <b>${$$(m.precio)}</b> en ${esc(datos.cadenas[m.cad].nombre)}` : " · sin sucursal cercana"}</div></li>`).join("")
+    || `<li class="suave">Sin resultados.</li>`;
+  ul.querySelectorAll("li[data-k]").forEach((li) => li.onclick = () => {
+    ul.innerHTML = "";
+    fichaProducto(conMejor[+li.dataset.k][0], $("#detalle-busqueda"));
+    window.scrollTo(0, 0);
+  });
+}
+
+// ------------------------------------------------------------------ lista de compras
+function agregarALista(id) {
+  const it = lista.find((x) => x.i === id);
+  if (it) it.c++; else lista.push({ i: id, c: 1 });
+  guardarLista();
+}
+function pintarBadge() { $("#badge-lista").textContent = lista.length || ""; }
+
+function pintarLista() {
+  const cont = $("#lista-compras");
+  pintarBadge();
+  if (!lista.length) { cont.innerHTML = `<p class="suave">La lista está vacía. Escaneá o buscá productos y tocá “Agregar a la lista”.</p>`; return; }
+  if (!datos) { cont.innerHTML = `<p class="suave">Descargá los precios para ver los totales.</p>`; return; }
+
+  const totales = {}; const faltan = {}; let combinado = 0, combFaltan = 0;
+  const cads = Object.keys(datos.cadenas).filter((c) => cfg.cadenas[c]);
+  cads.forEach((c) => { totales[c] = 0; faltan[c] = 0; });
+  let items = "";
+  lista.forEach((it, k) => {
+    const p = porId.get(it.i);
+    if (!p) { items += `<li class="item"><div class="txt">Producto ${esc(it.i)} (ya no figura)</div><button class="btn sec" data-borrar="${k}">✕</button></li>`; return; }
+    const filas = mejoresPorCadena(p);
+    const conP = filas.filter((f) => f.precio != null);
+    for (const c of cads) {
+      const f = filas.find((x) => x.cad === c && x.precio != null);
+      if (f) totales[c] += f.precio * it.c; else faltan[c]++;
+    }
+    if (conP[0]) combinado += conP[0].precio * it.c; else combFaltan++;
+    items += `<li class="item"><div class="txt"><div>${esc(p.d)}</div><div class="sub">${conP[0]
+      ? `${$$(conP[0].precio)} en ${esc(datos.cadenas[conP[0].cad].nombre)}` : "sin precio cercano"}</div></div>
+      <div class="cant"><button data-menos="${k}">−</button><b>${it.c}</b><button data-mas="${k}">+</button></div></li>`;
+  });
+
+  const filasTot = cads.map((c) => [c, totales[c], faltan[c]]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
+  cont.innerHTML = `<div class="tarjeta"><b>¿Dónde conviene hacer toda la compra?</b>
+    <table class="totales">${filasTot.map(([c, t, f]) =>
+      `<tr><td>${esc(datos.cadenas[c].nombre)}${f ? ` <span class="suave">(faltan ${f})</span>` : ""}</td><td>${$$(t)}</td></tr>`).join("")}
+    <tr><td>Cada cosa donde está más barata${combFaltan ? ` <span class="suave">(faltan ${combFaltan})</span>` : ""}</td><td>${$$(combinado)}</td></tr></table>
+    <p class="suave">Precios de lista sin promos bancarias.</p></div>
+    <ul class="lista">${items}</ul>
+    <button class="btn sec" id="btn-vaciar">Vaciar lista</button>`;
+
+  cont.querySelectorAll("[data-mas]").forEach((b) => b.onclick = () => { lista[+b.dataset.mas].c++; guardarLista(); pintarLista(); });
+  cont.querySelectorAll("[data-menos]").forEach((b) => b.onclick = () => {
+    const k = +b.dataset.menos; if (--lista[k].c <= 0) lista.splice(k, 1); guardarLista(); pintarLista();
+  });
+  cont.querySelectorAll("[data-borrar]").forEach((b) => b.onclick = () => { lista.splice(+b.dataset.borrar, 1); guardarLista(); pintarLista(); });
+  $("#btn-vaciar").onclick = () => { if (confirm("¿Vaciar la lista?")) { lista = []; guardarLista(); pintarLista(); } };
+}
+
+// ------------------------------------------------------------------ ajustes / estado
+function estado(html) { $("#estado").innerHTML = html; }
+function pintarEstado() {
+  if (!datos) { estado("Sin precios descargados todavía."); return; }
+  const n = cercanas.filter((s) => !s.excluida && cfg.cadenas[s.c]).length;
+  estado(`Precios del ${fechaCorta(datos.fecha)} · ${n} sucursales cercanas${navigator.onLine ? "" : " · sin conexión"}`);
+}
+
+function pintarAjustes() {
+  $("#lat").value = cfg.lat ?? ""; $("#lon").value = cfg.lon ?? ""; $("#radio").value = String(cfg.radio);
+  if (!datos) { $("#info-datos").textContent = "Todavía no hay precios descargados."; return; }
+  $("#info-datos").textContent = `Precios del ${fechaCorta(datos.fecha)} · ${datos.productos.length.toLocaleString("es-AR")} productos · ${datos.sucursales.length} sucursales en CABA.`;
+  $("#cadenas-ajustes").innerHTML = Object.entries(datos.cadenas).map(([k, c]) =>
+    `<label><input type="checkbox" data-cad="${k}" ${cfg.cadenas[k] !== false ? "checked" : ""}> ${esc(c.nombre)}</label>`).join("");
+  $("#cadenas-ajustes").querySelectorAll("input").forEach((i) => i.onchange = () => { cfg.cadenas[i.dataset.cad] = i.checked; cambioCfg(); });
+  $("#links-promos").innerHTML = Object.values(datos.cadenas).map((c) =>
+    `<p><a href="${esc(c.web)}" target="_blank" rel="noopener">${esc(c.nombre)} ↗</a></p>`).join("");
+  const ul = $("#lista-sucursales");
+  ul.innerHTML = cercanas.length ? cercanas.map((s) => `<li class="suc"><input type="checkbox" data-idx="${s.idx}" ${s.excluida ? "" : "checked"}>
+      <div><div>${esc(s.b || datos.cadenas[s.c].nombre)} — ${esc(s.dir)}</div><div class="sub">${fmtDist(s.dist)}${s.barrio ? " · " + esc(s.barrio) : ""}</div></div></li>`).join("")
+    : `<li class="suave">${cfg.lat == null ? "Cargá tu zona arriba." : "No hay sucursales en ese radio. Probá agrandarlo."}</li>`;
+  ul.querySelectorAll("input").forEach((i) => i.onchange = () => {
+    const idx = +i.dataset.idx;
+    cfg.excluidas = cfg.excluidas.filter((x) => x !== idx);
+    if (!i.checked) cfg.excluidas.push(idx);
+    cambioCfg(false);
+  });
+}
+
+function cambioCfg(repintarAjustes = true) {
+  guardarCfg(); calcularCercanas(); pintarEstado(); if (repintarAjustes) pintarAjustes(); pintarLista();
+}
+
+function leerZona() {
+  const lat = parseFloat($("#lat").value.replace(",", ".")), lon = parseFloat($("#lon").value.replace(",", "."));
+  if (isFinite(lat) && isFinite(lon)) { cfg.lat = lat; cfg.lon = lon; }
+  cfg.radio = parseFloat($("#radio").value);
+  cambioCfg();
+}
+
+// ------------------------------------------------------------------ navegación e inicio
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("activa", x === b));
+  document.querySelectorAll(".vista").forEach((v) => v.classList.toggle("activa", v.id === "v-" + b.dataset.vista));
+  if (b.dataset.vista !== "escanear") detenerEscaner();
+  if (b.dataset.vista === "lista") pintarLista();
+  window.scrollTo(0, 0);
+});
+$("#btn-escanear").onclick = iniciarEscaner;
+$("#form-codigo").onsubmit = (e) => { e.preventDefault(); detenerEscaner(); mostrarPorCodigo($("#codigo").value); };
+let tBuscar; $("#buscar").oninput = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => buscar(e.target.value), 200); };
+$("#btn-actualizar").onclick = descargarDatos;
+$("#lat").onchange = leerZona; $("#lon").onchange = leerZona; $("#radio").onchange = leerZona;
+$("#btn-gps").onclick = () => {
+  if (!navigator.geolocation) return estado("Este navegador no permite ubicación.");
+  navigator.geolocation.getCurrentPosition((p) => {
+    cfg.lat = +p.coords.latitude.toFixed(5); cfg.lon = +p.coords.longitude.toFixed(5); cambioCfg();
+  }, () => estado("No pude obtener la ubicación. Cargala a mano."), { enableHighAccuracy: true, timeout: 15000 });
+};
+window.addEventListener("online", () => { pintarEstado(); chequearNovedades(); });
+window.addEventListener("offline", pintarEstado);
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+pintarAjustes(); pintarLista();
+cargarDatosLocales().then(() => { pintarEstado(); chequearNovedades(); });

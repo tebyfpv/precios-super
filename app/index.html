@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Precios Super</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Precios">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header>
+  <h1>Precios Super</h1>
+  <div id="estado" class="estado"></div>
+</header>
+
+<main>
+  <!-- ESCANEAR -->
+  <section id="v-escanear" class="vista activa">
+    <div id="camara" class="camara oculto">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="mira"></div>
+    </div>
+    <button id="btn-escanear" class="btn grande">📷 Escanear código de barras</button>
+    <form id="form-codigo" class="fila">
+      <input id="codigo" inputmode="numeric" pattern="[0-9]*" placeholder="o escribí el código (EAN)">
+      <button class="btn">Ver</button>
+    </form>
+    <div id="resultado"></div>
+  </section>
+
+  <!-- BUSCAR -->
+  <section id="v-buscar" class="vista">
+    <input id="buscar" type="search" placeholder="Buscar producto (ej: yerba playadito 1kg)" autocomplete="off">
+    <ul id="resultados" class="lista"></ul>
+    <div id="detalle-busqueda"></div>
+  </section>
+
+  <!-- LISTA -->
+  <section id="v-lista" class="vista">
+    <div id="lista-compras"></div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="v-ajustes" class="vista">
+    <h2>Datos</h2>
+    <p id="info-datos" class="suave"></p>
+    <button id="btn-actualizar" class="btn">⬇️ Actualizar precios (con wifi)</button>
+
+    <h2>Mi zona</h2>
+    <p class="suave">Tu ubicación se guarda solo en este iPhone. No se envía a ningún lado.</p>
+    <div class="fila">
+      <label>Lat <input id="lat" inputmode="decimal"></label>
+      <label>Lon <input id="lon" inputmode="decimal"></label>
+    </div>
+    <div class="fila">
+      <button id="btn-gps" class="btn">📍 Usar mi ubicación</button>
+      <label>Radio <select id="radio">
+        <option value="0.5">500 m</option><option value="1">1 km</option>
+        <option value="1.5">1,5 km</option><option value="2">2 km</option>
+        <option value="3">3 km</option><option value="5">5 km</option>
+      </select></label>
+    </div>
+    <div id="cadenas-ajustes" class="fila"></div>
+
+    <h2>Sucursales que se comparan</h2>
+    <p class="suave">Destildá las que no usás.</p>
+    <ul id="lista-sucursales" class="lista"></ul>
+
+    <h2>Promos bancarias</h2>
+    <p class="suave">Los datos oficiales no incluyen descuentos con tarjeta o billetera. Revisalos en la web de cada cadena:</p>
+    <div id="links-promos"></div>
+    <p class="suave pie">Fuente: SEPA – Precios Claros, Secretaría de Comercio (datos abiertos).</p>
+  </section>
+</main>
+
+<nav>
+  <button data-vista="escanear" class="activa">📷<span>Escanear</span></button>
+  <button data-vista="buscar">🔎<span>Buscar</span></button>
+  <button data-vista="lista">🛒<span>Lista <b id="badge-lista"></b></span></button>
+  <button data-vista="ajustes">⚙️<span>Ajustes</span></button>
+</nav>
+
+<script src="vendor/zxing.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

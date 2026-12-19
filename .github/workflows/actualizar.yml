@@ -1,0 +1,57 @@
+name: Actualizar precios y publicar app
+
+on:
+  schedule:
+    - cron: "23 12 * * *"   # todos los días 09:23 hora argentina
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: precios
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Traer historial (rama datos)
+        run: |
+          mkdir -p datos
+          if git fetch --depth=1 origin datos; then
+            git show FETCH_HEAD:historial.json.gz > datos/historial.json.gz
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Descargar SEPA y generar precios
+        run: python3 scripts/actualizar.py --historial datos/historial.json.gz --salida app/data
+
+      - name: Guardar historial (rama datos, un solo commit)
+        run: |
+          d=$(mktemp -d); cp datos/historial.json.gz "$d"/; cd "$d"
+          git init -q -b datos
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add historial.json.gz
+          git commit -qm "Historial al $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:datos
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deploy
+        uses: actions/deploy-pages@v4

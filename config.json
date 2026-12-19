@@ -1,0 +1,11 @@
+{
+  "_comentario": "Zona que se publica (toda CABA). La ubicación personal NO va acá: se guarda solo en el teléfono.",
+  "zona": { "lat_min": -34.71, "lat_max": -34.52, "lon_min": -58.54, "lon_max": -58.33 },
+  "cadenas": {
+    "dia":       { "nombre": "Día",       "patron": "\\bd[ií]a\\b",  "color": "#e30613", "web": "https://diaonline.supermercadosdia.com.ar/" },
+    "coto":      { "nombre": "Coto",      "patron": "\\bcoto\\b",    "color": "#c8102e", "web": "https://www.cotodigital.com.ar/" },
+    "carrefour": { "nombre": "Carrefour", "patron": "carrefour",     "color": "#1e4fa0", "web": "https://www.carrefour.com.ar/" }
+  },
+  "historial_dias": 120,
+  "ventana_minimo_dias": 90
+}
