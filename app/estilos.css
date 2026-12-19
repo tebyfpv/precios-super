@@ -71,3 +71,5 @@ input, select { font-size: 16px; padding: 9px 10px; border: 1px solid var(--bord
 .totales tr + tr td { border-top: 1px solid var(--borde); }
 .aviso { background: var(--medio-f); color: var(--medio); padding: 12px; border-radius: 10px; margin: 10px 0; }
 .foto { display: block; text-align: center; }
+.fila input[type=checkbox] { flex: none; width: 22px; height: 22px; }
+.fila label:has(input[type=checkbox]) { flex: 0 1 auto; margin-right: 14px; }
