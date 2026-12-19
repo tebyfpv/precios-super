@@ -59,9 +59,10 @@
     <h2>Mi zona</h2>
     <p class="suave">Tu ubicación se guarda solo en este iPhone. No se envía a ningún lado.</p>
     <div class="fila">
-      <label>Lat <input id="lat" inputmode="text" autocomplete="off" placeholder="-34.6011"></label>
-      <label>Lon <input id="lon" inputmode="text" autocomplete="off" placeholder="-58.4108"></label>
+      <input id="coords" inputmode="text" autocomplete="off" placeholder="Pegá: -34.6011, -58.4108">
+      <button id="btn-guardar-zona" class="btn">Guardar</button>
     </div>
+    <p id="zona-actual" class="suave"></p>
     <div class="fila">
       <button id="btn-gps" class="btn">📍 Usar mi ubicación</button>
       <label>Radio <select id="radio">

@@ -400,7 +400,8 @@ function pintarEstado() {
 }
 
 function pintarAjustes() {
-  $("#lat").value = cfg.lat ?? ""; $("#lon").value = cfg.lon ?? ""; $("#radio").value = String(cfg.radio);
+  $("#zona-actual").textContent = cfg.lat == null ? "Todavía no cargaste tu zona." : `Zona guardada: ${cfg.lat}, ${cfg.lon}`;
+  $("#radio").value = String(cfg.radio);
   if (!datos) { $("#info-datos").textContent = "Todavía no hay precios descargados."; return; }
   $("#info-datos").textContent = `Precios del ${fechaCorta(datos.fecha)} · ${datos.productos.length.toLocaleString("es-AR")} productos · ${datos.sucursales.length} sucursales en CABA.`;
   $("#cadenas-ajustes").innerHTML = Object.entries(datos.cadenas).map(([k, c]) =>
@@ -424,11 +425,17 @@ function cambioCfg(repintarAjustes = true) {
   guardarCfg(); calcularCercanas(); pintarEstado(); if (repintarAjustes) pintarAjustes(); pintarLista();
 }
 
-function leerZona() {
-  const lat = parseFloat($("#lat").value.replace(",", ".")), lon = parseFloat($("#lon").value.replace(",", "."));
-  // en Argentina ambas son negativas: si se escribieron sin el "-", se corrige
-  if (isFinite(lat) && isFinite(lon)) { cfg.lat = -Math.abs(lat); cfg.lon = -Math.abs(lon); }
-  cfg.radio = parseFloat($("#radio").value);
+function guardarZona() {
+  // acepta "-34.6011, -58.4108", "34.6011 58.4108", "-34,6011; -58,4108", etc.
+  const t = $("#coords").value.trim();
+  const nums = (t.match(/-?\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(",", ".")));
+  if (nums.length < 2 || !isFinite(nums[0]) || !isFinite(nums[1])) {
+    $("#zona-actual").textContent = "No entendí las coordenadas. Pegá latitud y longitud, ej: -34.6011, -58.4108";
+    return;
+  }
+  // en Argentina ambas son negativas: si vienen sin "-", se corrige
+  cfg.lat = -Math.abs(nums[0]); cfg.lon = -Math.abs(nums[1]);
+  $("#coords").value = "";
   cambioCfg();
 }
 
@@ -445,7 +452,9 @@ $("#foto").onchange = (e) => { leerFoto(e.target.files[0]); e.target.value = "";
 $("#form-codigo").onsubmit = (e) => { e.preventDefault(); detenerEscaner(); mostrarPorCodigo($("#codigo").value); };
 let tBuscar; $("#buscar").oninput = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => buscar(e.target.value), 200); };
 $("#btn-actualizar").onclick = descargarDatos;
-$("#lat").onchange = leerZona; $("#lon").onchange = leerZona; $("#radio").onchange = leerZona;
+$("#btn-guardar-zona").onclick = guardarZona;
+$("#coords").onkeydown = (e) => { if (e.key === "Enter") guardarZona(); };
+$("#radio").onchange = () => { cfg.radio = parseFloat($("#radio").value); cambioCfg(); };
 $("#btn-gps").onclick = () => {
   if (!navigator.geolocation) return estado("Este navegador no permite ubicación.");
   navigator.geolocation.getCurrentPosition((p) => {
